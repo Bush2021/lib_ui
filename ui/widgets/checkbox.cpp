@@ -16,6 +16,10 @@
 #include <QtGui/QtEvents>
 #include <QtCore/QtMath>
 
+// AyuGram includes
+#include "ayu/ayu_ui_settings.h"
+
+
 namespace Ui {
 
 AbstractCheckView::AbstractCheckView(int duration, bool checked, Fn<void()> updateCallback)
@@ -33,16 +37,23 @@ void AbstractCheckView::setChecked(bool checked, anim::type animated) {
 			_updateCallback();
 		}
 	} else if (changed) {
-		_toggleAnimation.start(
-			[=] { if (_updateCallback) _updateCallback(); },
-			_checked ? 0. : 1.,
-			_checked ? 1. : 0.,
-			_duration);
+		startToggleAnimation();
 	}
 	checkedChangedHook(animated);
 	if (changed) {
 		_checks.fire_copy(_checked);
 	}
+}
+
+void AbstractCheckView::startToggleAnimation() {
+	_toggleAnimation.start(
+		[=] { if (_updateCallback) _updateCallback(); },
+		_checked ? 0. : 1.,
+		_checked ? 1. : 0.,
+		_duration,
+		(AyuUiSettings::isMaterialSwitches()
+			? anim::easeOutCubic
+			: anim::linear));
 }
 
 void AbstractCheckView::setUpdateCallback(Fn<void()> updateCallback) {
@@ -72,7 +83,43 @@ ToggleView::ToggleView(
 	bool checked,
 	Fn<void()> updateCallback)
 : AbstractCheckView(st.duration, checked, std::move(updateCallback))
-, _st(&st) {
+, _st(&st)
+, _material([=] { update(); }) {
+}
+
+void ToggleView::startToggleAnimation() {
+	if (!AyuUiSettings::isMaterialSwitches()) {
+		_material.finishAnimating();
+		AbstractCheckView::startToggleAnimation();
+		return;
+	}
+	const auto from = AbstractCheckView::animating()
+		? AbstractCheckView::currentAnimationValue()
+		: checked()
+		? 0.
+		: 1.;
+	AbstractCheckView::finishAnimating();
+	_material.toggle(checked(), from);
+}
+
+void ToggleView::finishAnimating() {
+	AbstractCheckView::finishAnimating();
+	_material.finishAnimating();
+}
+
+float64 ToggleView::currentAnimationValue() {
+	return _material.toggling()
+		? std::clamp(_material.progress(), 0., 1.)
+		: AbstractCheckView::currentAnimationValue();
+}
+
+bool ToggleView::animating() const {
+	return _material.toggling() || AbstractCheckView::animating();
+}
+
+QMargins ToggleView::paintMargins() const {
+	const auto skip = (getSize().height() + 5) / 6;
+	return { skip, skip, skip, skip };
 }
 
 QSize ToggleView::getSize() const {
@@ -84,6 +131,16 @@ void ToggleView::setStyle(const style::Toggle &st) {
 }
 
 void ToggleView::paint(QPainter &p, int left, int top, int outerWidth) {
+	if (AyuUiSettings::isMaterialSwitches()) {
+		_material.paint(
+			p,
+			style::rtlrect(QRect(QPoint(left, top), getSize()), outerWidth),
+			*_st,
+			checked(),
+			currentAnimationValue());
+		return;
+	}
+
 	left += _st->border;
 	top += _st->border;
 
@@ -217,8 +274,20 @@ bool ToggleView::checkRippleStartPosition(QPoint position) const {
 void ToggleView::setLocked(bool locked) {
 	if (_locked != locked) {
 		_locked = locked;
+		_material.setLocked(locked);
 		update();
 	}
+}
+
+void ToggleView::setPressed(bool pressed) {
+	if (AyuUiSettings::isMaterialSwitches() || !pressed) {
+		_material.setPressed(pressed, checked());
+	}
+}
+
+void ToggleView::setClock(bool clock) {
+	_material.setClock(clock);
+	update();
 }
 
 CheckView::CheckView(const style::Check &st, bool checked, Fn<void()> updateCallback) : AbstractCheckView(st.duration, checked, std::move(updateCallback))
