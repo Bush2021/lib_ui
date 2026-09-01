@@ -464,16 +464,19 @@ void Menu::mouseMoveEvent(QMouseEvent *e) {
 	handleMouseMove(e->globalPosition().toPoint());
 }
 
+bool Menu::inMenuArea(QPoint globalPosition) const {
+	const auto margins = style::margins(0, _st.skip, 0, _st.skip);
+	const auto visible = visibleRect();
+	const auto inner = rect().marginsRemoved(margins).intersected(visible);
+	return inner.contains(mapFromGlobal(globalPosition));
+}
+
 void Menu::handleMouseMove(QPoint globalPosition) {
 	if (!acceptMouseHover(globalPosition)) {
 		return;
 	}
 	setLastMouseGlobal(globalPosition);
-	const auto margins = style::margins(0, _st.skip, 0, _st.skip);
-	const auto visible = visibleRect();
-	const auto inner = rect().marginsRemoved(margins).intersected(visible);
-	const auto localPosition = mapFromGlobal(globalPosition);
-	if (inner.contains(localPosition)) {
+	if (inMenuArea(globalPosition)) {
 		updateSelected(globalPosition);
 	} else {
 		clearMouseSelection();
@@ -494,11 +497,8 @@ void Menu::mouseReleaseEvent(QMouseEvent *e) {
 void Menu::handleMousePress(QPoint globalPosition) {
 	takeMouseControl();
 	handleMouseMove(globalPosition);
-	const auto margins = style::margins(0, _st.skip, 0, _st.skip);
-	const auto visible = visibleRect();
-	const auto inner = rect().marginsRemoved(margins).intersected(visible);
-	const auto localPosition = mapFromGlobal(globalPosition);
-	if (inner.contains(localPosition)) {
+	if (inMenuArea(globalPosition)) {
+		const auto localPosition = mapFromGlobal(globalPosition);
 		const auto pressed = _lastSelectedByMouse ? findSelectedAction() : nullptr;
 		if (pressed && pressed->geometry().contains(localPosition)) {
 			pressed->setClicked();
@@ -512,13 +512,11 @@ bool Menu::handleMouseRelease(
 		QPoint globalPosition,
 		ItemBase *pressedItem,
 		Qt::MouseButton button) {
-	const auto margins = style::margins(0, _st.skip, 0, _st.skip);
-	const auto visible = visibleRect();
-	const auto inner = rect().marginsRemoved(margins).intersected(visible);
+	const auto inside = inMenuArea(globalPosition);
 	const auto localPosition = mapFromGlobal(globalPosition);
 	if (pressedItem || _pressedOutside) {
 		_pressedOutside = false;
-		if (!inner.contains(localPosition)) {
+		if (!inside) {
 			return false;
 		}
 		if (pressedItem && pressedItem->geometry().contains(localPosition)) {
@@ -536,7 +534,7 @@ bool Menu::handleMouseRelease(
 		}
 		return false;
 	}
-	if (!inner.contains(localPosition) && _mouseReleaseDelegate) {
+	if (!inside && _mouseReleaseDelegate) {
 		_mouseReleaseDelegate(globalPosition);
 	}
 	return false;

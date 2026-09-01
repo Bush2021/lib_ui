@@ -114,6 +114,8 @@ public:
 		ItemBase *pressedItem = nullptr,
 		Qt::MouseButton button = Qt::LeftButton);
 
+	[[nodiscard]] bool inMenuArea(QPoint globalPosition) const;
+
 	void handlePressedOutside(QPoint globalPosition);
 
 	void setSelected(int selected, bool isMouseSelection);
